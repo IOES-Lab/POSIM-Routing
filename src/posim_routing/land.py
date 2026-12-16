@@ -30,10 +30,17 @@ class LandGuard:
         return self.coverage.covers(footprint) and not self.land.intersects(footprint)
 
     def grid(self, xs, ys, radius=0.):
-        xx, yy = np.meshgrid(xs, ys)
         margin = radius*math.sqrt(2)
-        return (shapely.contains_xy(self.coverage.buffer(-margin), xx, yy)
-                & ~shapely.intersects_xy(self.land.buffer(margin), xx, yy))
+        if not math.isfinite(margin) or margin < 0:
+            raise ValueError('invalid_land_grid_radius')
+        xx, yy = np.meshgrid(xs, ys)
+        if margin == 0:
+            blocked = shapely.intersects_xy(self.land, xx, yy)
+        elif shapely.geos_version >= (3, 10, 0):
+            blocked = shapely.dwithin(self.land, shapely.points(xx, yy), margin)
+        else:
+            blocked = shapely.intersects_xy(self.land.buffer(margin), xx, yy)
+        return shapely.contains_xy(self.coverage.buffer(-margin), xx, yy) & ~blocked
 
 
 class LandExcludedField:

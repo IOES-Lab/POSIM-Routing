@@ -21,6 +21,27 @@ _,FORWARD,INVERSE=projection(SPEC)
 
 
 class LandExclusion(unittest.TestCase):
+    def test_grid_rejects_invalid_margins_and_supports_older_geos(self):
+        guard=LandGuard(shapely.box(-1,-1,1,1),shapely.box(-10,-10,10,10))
+        for radius in (-1.,math.nan,math.inf):
+            with self.assertRaises(ValueError):
+                guard.grid([0.],[0.],radius)
+        with patch.object(shapely,'geos_version',(3,9,0)):
+            self.assertEqual(guard.grid([0.,2.,4.],[0.],1.).tolist(),[[False,False,True]])
+
+    @unittest.skipIf(shapely.geos_version < (3, 10, 0), 'requires GEOS dwithin')
+    def test_grid_excludes_points_between_round_buffer_vertices_without_buffering_land(self):
+        guard=LandGuard(shapely.box(-500,-500,0,0),shapely.box(-1000,-1000,1000,1000))
+        # Halfway between adjacent vertices of a polygonal quarter circle.
+        angle=math.pi/64
+        margin=100.*math.sqrt(2)
+        xs=[0.,margin*.9995*math.cos(angle),margin*1.001*math.cos(angle),900.]
+        ys=[margin*.9995*math.sin(angle)]
+        with patch.object(shapely,'buffer',wraps=shapely.buffer) as buffer:
+            self.assertEqual(guard.grid(xs,ys,100.).tolist(),[[False,False,True,False]])
+            self.assertEqual(guard.grid([-1.,0.,1.],[0.]).tolist(),[[False,False,True]])
+        self.assertFalse(any(call.args[0] is guard.land for call in buffer.call_args_list))
+
     def test_deep_numeric_cache_cannot_admit_reclaimed_land(self):
         axis=np.arange(-1000.,1001.,50.)
         numeric=TerrainField(axis,axis,np.full((len(axis),len(axis)),-20.))
